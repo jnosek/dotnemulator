@@ -36,7 +36,9 @@ src/
     Commodore64.FunctionalTest/     # runs 6502_functional_test.bin end to end
 ```
 
-New platforms go under `src/Platforms/<SystemName>/` with matching `<SystemName>.Test` projects, and should reference `Abstraction`. The planned front end (SDL3 + Dear ImGui + SkiaSharp) goes under `src/Frontend/` and `src/Platforms/<SystemName>.Frontend/` (see `ARCHITECTURE.md` §7).
+New platforms go under `src/Platforms/<SystemName>/` with matching `<SystemName>.Test` projects, and should reference `Abstraction`.
+
+Planned front end (see `ARCHITECTURE.md` §7): SDL3 and Dear ImGui through the Hexa.NET packages, plus SkiaSharp. Platform cores become class libraries; `src/Frontend/` is a reusable `Dotnemulator.Frontend` library, each platform gets a thin `src/Platforms/<SystemName>.Frontend/` exe, and the machine contract between them goes in `src/Abstraction/Machine/`.
 
 Tests live next to what they test: tests of `Abstraction` types (`Bus`, `Wire`, `Register`, `SlimEventSource`, ...) go in `Abstraction.Test`, and a platform's test project only holds tests of that platform's chips, wiring and behaviour (including platform classes built on Abstraction types, such as `StatusRegister`).
 
@@ -104,10 +106,11 @@ The reasons behind these rules are in `ARCHITECTURE.md` §1–3.
 - **Interrupts go through `OpenCollectorWire`.** Each device that can interrupt calls `RegisterSource()` once and asserts/releases its own source.
 - **Mask values to their width.** `Register` and `Bus` mask automatically, so wraparound (SP, PC, zero-page indexing `& 0xFF`, 16-bit address `& 0xFFFF`) must match real silicon.
 - **Keep the hot path allocation-free.** Avoid LINQ, boxing or allocations inside `Step()`, bus handlers and instruction `Execute` methods. Use `[Conditional("DEBUG")]` / `Debug.Assert` for checks.
+- **New chips advance one cycle at a time.** The VIC-II, CIAs and SID tick per clock cycle (clock subscription or `Tick()`), even while the CPU still runs whole instructions and other chips catch up (`ARCHITECTURE.md` §8).
 - **Keep the core headless.** `Abstraction` and `Platforms/*` core projects must not reference SDL, ImGui, SkiaSharp or any other UI, graphics or audio library. Front ends use the output contracts in `ARCHITECTURE.md` §7.
 - **Document hardware quirks** with XML doc comments (`<summary>`, `<remarks>`), as the existing code does (e.g. the 6510 port at `$00/$01`, B-flag behavior).
 - File-scoped namespaces follow the folder structure: `Dotnemulator.Abstraction.*`, `Dotnemulator.Platforms.Commodore64.*`. Nullable and implicit usings are enabled.
 
 ## Current status
 
-See `ARCHITECTURE.md` §8 (Roadmap). In short: the 6510 legal opcode set passes the functional test; VIC-II, SID, CIAs, cartridges, `Stop()`/`Reset()`, cycle timing and the front end are not implemented yet.
+See `ARCHITECTURE.md` §9 (Roadmap). In short: the 6510 legal opcode set passes the functional test; VIC-II, SID, CIAs, cartridges, `Stop()`/`Reset()`, cycle timing (§8) and the front end (§7) are not implemented yet.
