@@ -1,6 +1,7 @@
 namespace Dotnemulator.Platforms.Commodore64;
 
 using Dotnemulator.Platforms.Commodore64.Architecture;
+using Dotnemulator.Platforms.Commodore64.Diagnostics;
 
 public sealed class EmulatorBuilder
 {
@@ -68,6 +69,20 @@ public sealed class EmulatorBuilder
     {
         _observerFactories.Add(factory);
         return this;
+    }
+
+    /// <summary>
+    /// Logs the KERNAL's boot stages, one line each, while the emulator runs (a <see cref="BootMonitor"/>).
+    /// </summary>
+    /// <param name="log">Receives one line per boot stage.</param>
+    /// <param name="finished">Called once when the boot completes, hands over to a cartridge, or stalls.</param>
+    /// <remarks>Interim public API for front ends until the machine contract exists (ARCHITECTURE.md §7.2).</remarks>
+    public EmulatorBuilder WithBootLog(Action<string> log, Action? finished = null)
+    {
+        return WithExecutionObserver(emulator => new BootMonitor(emulator.MemoryMap, log)
+        {
+            Finished = _ => finished?.Invoke()
+        });
     }
 
     internal EmulatorBuilder WithUnitTestMode(int? startAddress = null)

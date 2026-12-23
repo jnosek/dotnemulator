@@ -3,6 +3,7 @@ namespace Dotnemulator.Platforms.Commodore64;
 using System.Diagnostics;
 using Dotnemulator.Abstraction.Hardware;
 using Dotnemulator.Platforms.Commodore64.Architecture;
+using Dotnemulator.Platforms.Commodore64.Display;
 
 public class Emulator
 {
@@ -56,6 +57,21 @@ public class Emulator
     internal IExecutionStrategy ExecutionStrategy { get; set; }
 
     /// <summary>
+    /// Text view of screen RAM at <c>$0400</c>, for front ends without video output.
+    /// </summary>
+    /// <remarks>Interim public API for front ends until the machine contract exists (ARCHITECTURE.md §7.2).</remarks>
+    public TextScreen TextScreen { get; }
+
+    /// <summary>
+    /// The CPU's program counter, for status displays.
+    /// </summary>
+    /// <remarks>
+    /// Interim public API for front ends until the machine contract exists (ARCHITECTURE.md §7.2). Read from another
+    /// thread while the emulator runs, it can be a value from a moment ago.
+    /// </remarks>
+    public int ProgramCounter => Cpu.PC.Value;
+
+    /// <summary>
     /// Initializes a new instance of the Emulator class.
     /// <param name="memoryMapFactory">Optional factory function to create a custom MemoryMap. If not provided, a default MemoryMap will be used.</param>
     /// </summary>
@@ -66,6 +82,7 @@ public class Emulator
         MemoryMap = memoryMapFactory?.Invoke(this) ?? 
             new MemoryMap(AddressBus, DataBus, ReadWrite, Pla);
         Vic = new VicII(AddressBus, DataBus, ReadWrite, Pla);
+        TextScreen = new TextScreen(MemoryMap);
 
         ExecutionStrategy = new RuntimeExecutionStrategy();
     }

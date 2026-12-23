@@ -16,7 +16,7 @@ using Dotnemulator.Platforms.Commodore64.Architecture;
 /// Codes are decoded with the uppercase/graphics character set.
 /// </para>
 /// </remarks>
-internal class TextScreen
+public class TextScreen
 {
     public const int COLUMNS = 40;
     public const int ROWS = 25;
@@ -29,7 +29,7 @@ internal class TextScreen
 
     private readonly MemoryMap _memoryMap;
 
-    public TextScreen(MemoryMap memoryMap)
+    internal TextScreen(MemoryMap memoryMap)
     {
         _memoryMap = memoryMap;
     }

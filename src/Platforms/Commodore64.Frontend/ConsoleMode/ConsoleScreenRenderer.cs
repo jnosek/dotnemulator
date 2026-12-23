@@ -1,6 +1,7 @@
-namespace Dotnemulator.Platforms.Commodore64.Display;
+namespace Dotnemulator.Platforms.Commodore64.Frontend.ConsoleMode;
 
 using System.Text;
+using Dotnemulator.Platforms.Commodore64.Display;
 
 /// <summary>
 /// Draws the <see cref="TextScreen"/> in the console as a pseudo-screen, redrawn in place on a timer.
