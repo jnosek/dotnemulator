@@ -38,6 +38,9 @@ src/
 tools/
   functional-test-roms/             # build.sh / build.ps1: regenerate the functional test ROMs with upstream's as65
   run-full-with-report.sh / .ps1    # runs the FullWithReport functional test and shows the ROM's output
+docs/
+  plans/                            # dated implementation plans (YYYY-MM-DD-<topic>.md), with their status
+  decisions/                        # dated design decisions and the evidence behind them (e.g. benchmarks)
 Test.md                             # how to run the unit and functional tests
 ```
 
