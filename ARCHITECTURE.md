@@ -130,7 +130,7 @@ Each mnemonic is its own class. Opcodes are **composed** from a base opcode and 
 
 `Emulator` owns every board-level bus and wire (address, data, port, `ReadWrite`, IRQ/NMI, cartridge `Game` / `ExRom`). It constructs `MOS6510Cpu`, `MemoryPla`, `MemoryMap` and `VicII` (both take the PLA as their `IMemoryBankSelector`), plus an `IExecutionStrategy`.
 
-`EmulatorBuilder` is the fluent setup API: `WithRoms()`, `WithImage(byte[])` (a full 64 KB image), and internal helpers `WithTestKernel(byte[])`, `WithRam(...)`, `WithMemoryMap(...)`, `WithExecutionStrategy(...)`, `WithExecutionObserver(...)` and `WithUnitTestMode(startAddress?)`.
+`EmulatorBuilder` is the fluent setup API: `WithRoms()`, `WithImage(byte[])` (a full 64 KB image), `WithBootLog(...)` (interim, §7.2), and internal helpers `WithTestKernel(byte[])`, `WithRam(...)`, `WithMemoryMap(...)`, `WithExecutionStrategy(...)`, `WithExecutionObserver(...)` and `WithUnitTestMode(startAddress?)`.
 
 ### 6.2 Execution strategies
 
@@ -151,13 +151,13 @@ The debugger UI (§7.5) should be built on these seams (observers for breakpoint
 
 ### 6.4 Console text screen (`Display/`)
 
-Until there is video output, `Program` in `Commodore64` boots the real ROMs with a `BootMonitor` writing the boot stages to the console. When the boot ends, `ConsoleScreenRenderer` draws the 40×25 text screen (decoded from screen RAM at `$0400` by `TextScreen`) below the log, redrawn in place every 100 ms, with the PC on a status line. Ctrl+C draws a last frame and restores the cursor. With redirected output it prints one frame at exit.
+Until there is video output, the console front end (`Commodore64.Frontend.Console`, §7.2) boots the real ROMs with a boot log (`EmulatorBuilder.WithBootLog`, a `BootMonitor`) writing the boot stages to the console. When the boot ends, its `ConsoleScreenRenderer` draws the 40×25 text screen (decoded from screen RAM at `$0400` by `TextScreen`) below the log, redrawn in place every 100 ms, with the PC on a status line. Ctrl+C draws a last frame and restores the cursor. With redirected output it prints one frame at exit.
 
 ---
 
 ## 7. Front end: video, debugger UI and host
 
-**Status:** `Dotnemulator.Frontend` and `Commodore64.Frontend` exist as a scaffold (§7.8). Everything else in this section is planned.
+**Status:** `Dotnemulator.Frontend` and `Commodore64.Frontend.Gui` exist as a scaffold (§7.8), and `Commodore64.Frontend.Console` runs the console text screen (§6.4). Everything else in this section is planned.
 
 ### 7.1 Technology choices
 
@@ -186,7 +186,7 @@ Alternatives considered:
 
 ### 7.2 Project layout
 
-**Decision:** each platform core is a class library. The front end is split into a **reusable library** and a **thin executable per platform**. The two meet through a small machine contract in `Abstraction`.
+**Decision:** each platform core is a class library. Each platform has **thin front-end executables**: a **GUI** one built on a **reusable library** (`Dotnemulator.Frontend`), and a **console** one with no UI packages. They meet the core through its public API, and later through a small machine contract in `Abstraction`.
 
 ```
 src/
@@ -201,20 +201,23 @@ src/
     Diagrams/                       # SkiaSharp drawing helpers for architecture views
   Platforms/
     Commodore64/                    # class library: the C64 core, headless
-    Commodore64.Frontend/           # exe: thin C64 launcher
+    Commodore64.Frontend.Gui/       # exe: SDL3/ImGui/Skia window on Dotnemulator.Frontend
+    Commodore64.Frontend.Console/   # exe: console boot log and text screen, no UI packages
     Commodore64.Test/
     Commodore64.FunctionalTest/
 ```
 
 **`Dotnemulator.Frontend` (reusable library)** holds everything a front end needs that is not specific to one machine: the SDL host loop, threading and pacing, ImGui setup, texture upload, audio output, input capture, Skia helpers, and generic debugger panels. It references `Abstraction` and the front-end packages, never a platform project.
 
-**`<System>.Frontend` (thin exe per platform)**, for the C64 `Commodore64.Frontend`:
+**`<System>.Frontend.Gui` (thin exe per platform)**, for the C64 `Commodore64.Frontend.Gui`:
 - builds the core (`EmulatorBuilder`) and hands it to the front-end host through the machine contract
 - maps PC keys to the C64 keyboard matrix and joystick ports
 - supplies the palette (Pepto, Colodore, ...) and frame geometry
 - adds C64-only panels: VIC-II, CIA and SID registers, PLA memory configuration, and the C64 architecture diagram
 
-A second platform needs its own core library and another thin exe, and reuses everything else. One launcher for all platforms is possible later but not planned.
+**`<System>.Frontend.Console` (thin exe per platform)**, for the C64 `Commodore64.Frontend.Console`: runs the machine in a terminal (boot log and text screen, §6.4). It references only the core, so it works where there is no display and nothing to install, and it stays useful for quick checks once there is video.
+
+A second platform needs its own core library and its own thin exes, and reuses everything else. One launcher for all platforms is possible later but not planned.
 
 **Machine contract (`Abstraction/Machine/`, sketch; names to be settled when implemented):**
 
@@ -229,12 +232,19 @@ A second platform needs its own core library and another thin exe, and reuses ev
 
 The contract lives in `Abstraction` because the core cannot reference the front end, and the front end must not depend on a particular platform.
 
-**Current state:** `Commodore64` is still an `Exe`, because its `Program` hosts the console text screen (§6.4). `Commodore64.Frontend` references it and uses only its public API, which works because .NET allows an executable to reference another. The conversion below happens together with the machine contract, when the console runner gets a new home (for example a `--console` mode of `Commodore64.Frontend`, or its own small exe).
+**Current state (done):**
+- `Commodore64` is a class library. Its `InternalsVisibleTo` entries for the two test projects are in `Commodore64.csproj`.
+- The console runner moved to `Commodore64.Frontend.Console`, together with `ConsoleScreenRenderer` (console output is front-end code). `TextScreen` stays in the core (`Display/`), because it decodes screen RAM and the tests use it.
+- Most core types stay `internal`; front ends cannot reach hardware state. Until the machine contract exists, they use a small **interim public API**, marked as such in its XML docs:
 
-**Changes when `Commodore64` becomes a library:**
-- `<OutputType>Exe</OutputType>` is removed, and `Program.cs` (with its placeholder `Main`) goes away.
-- The `InternalsVisibleTo` attributes move from `Program.cs` into the `.csproj` (`<InternalsVisibleTo Include="Dotnemulator.Platforms.Commodore64.Test" />`, and the same for the functional test).
-- Most core types stay `internal`. The front end only sees the public contract types and a small public entry point (such as a public `EmulatorBuilder` / `Emulator` facade), so it cannot reach into hardware state.
+| Member | Used by | Replaced later by |
+|---|---|---|
+| `EmulatorBuilder` (`WithRoms()`, `WithImage()`, `Build()`) | both front ends | stays as the entry point |
+| `EmulatorBuilder.WithBootLog(log, finished)` | console | a run-status or log output in the contract |
+| `Emulator.Start()` | console | `IMachineControl` |
+| `Emulator.TextScreen` (public `TextScreen`, internal constructor) | console | `IVideoSink` frames (the text screen may stay as a debug view) |
+| `Emulator.ProgramCounter` | console | `IMachineSnapshotSource` |
+
 - The core projects (`Abstraction`, `Platforms/*` cores) must not reference SDL, ImGui or SkiaSharp.
 
 ### 7.3 Video output contract
@@ -313,17 +323,17 @@ What exists today, and how to run it:
   - `Diagrams/SkiaTexture`: SDL streaming texture (`ABGR8888`) that Skia draws into (`Rgba8888`) and ImGui shows with `Image()`.
   - `Host/FrontendOptions`: title and size, plus the shared options `--frames <n>` (close after n frames) and `--screenshot <file.png>` (save the last frame; implies `--frames 3`).
   - `Host/Screenshot`: reads back the render target and writes a PNG with Skia.
-- **`src/Platforms/Commodore64.Frontend` (exe)**: `Program` builds the host with two placeholder panels: `MachinePanel` (status text) and `ArchitecturePanel` (a static Skia diagram of the CPU, PLA, `MemoryMap` and VIC-II stub). It does not run the emulator yet.
+- **`src/Platforms/Commodore64.Frontend.Gui` (exe)**: `Program` builds the host with two placeholder panels: `MachinePanel` (status text) and `ArchitecturePanel` (a static Skia diagram of the CPU, PLA, `MemoryMap` and VIC-II stub). It does not run the emulator yet.
 
 ```bash
-dotnet run --project src/Platforms/Commodore64.Frontend
+dotnet run --project src/Platforms/Commodore64.Frontend.Gui
 ```
 
 Headless (no display, such as CI or a cloud container), SDL's offscreen video driver and software renderer still render, so a screenshot can be checked:
 
 ```bash
 SDL_VIDEODRIVER=offscreen SDL_RENDER_DRIVER=software \
-  dotnet run --project src/Platforms/Commodore64.Frontend -- --screenshot frame.png
+  dotnet run --project src/Platforms/Commodore64.Frontend.Gui -- --screenshot frame.png
 ```
 
 Notes from the scaffold:
@@ -370,10 +380,10 @@ Today `Step()` runs a whole instruction at once: all of its bus accesses happen 
 - The real KERNAL boots to `READY.` (no keyboard yet), shown on the console text screen (§6.4).
 - `MemoryMap._io` is a plain RAM-backed placeholder for the I/O area outside the VIC-II stub's range. The full VIC-II, SID, CIA 1/2 and the cartridge lines (`Emulator.Game` / `ExRom`, read by the PLA but currently unused, default `false` = not asserted) are not modelled yet.
 - `Emulator.Stop()` / `Reset()` are stubs.
-- The front-end scaffold exists (§7.8): window, ImGui and Skia work, with placeholder panels.
+- The GUI front-end scaffold exists (§7.8): window, ImGui and Skia work, with placeholder panels. The console front end shows the boot log and text screen (§6.4).
 - Suggested order:
   1. Timing stage 1 (§8.2): clock, exact cycle counts, catch-up.
-  2. Project split (§7.2): add `Abstraction/Machine/`, make `Commodore64` a library and give the console runner a new home. (`Dotnemulator.Frontend` and `Commodore64.Frontend` are scaffolded.)
+  2. Machine contract (§7.2): add `Abstraction/Machine/` and replace the interim public API. (The project split is done: `Commodore64` is a library, with `Commodore64.Frontend.Gui` and `Commodore64.Frontend.Console` exes.)
   3. Front end (§7): the SDL3 host and frame display, then the ImGui debugger, then the Skia architecture view.
   4. VIC-II with per-cycle ticking: text mode and borders first, drawing frames through `IVideoSink`.
   5. Timing stage 2 (§8.2): cycle-exact CPU, RDY/AEC, then badlines, sprites and raster IRQs.

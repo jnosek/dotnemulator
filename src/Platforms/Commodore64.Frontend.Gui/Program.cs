@@ -1,7 +1,7 @@
-namespace Dotnemulator.Platforms.Commodore64.Frontend;
+namespace Dotnemulator.Platforms.Commodore64.Frontend.Gui;
 
 using Dotnemulator.Frontend.Host;
-using Dotnemulator.Platforms.Commodore64.Frontend.Panels;
+using Dotnemulator.Platforms.Commodore64.Frontend.Gui.Panels;
 
 /// <summary>
 /// The Commodore 64 front end: an SDL3 window with ImGui debugger panels.

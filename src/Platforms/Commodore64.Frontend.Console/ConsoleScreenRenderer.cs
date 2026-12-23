@@ -1,6 +1,7 @@
-namespace Dotnemulator.Platforms.Commodore64.Display;
+namespace Dotnemulator.Platforms.Commodore64.Frontend.Console;
 
 using System.Text;
+using Dotnemulator.Platforms.Commodore64.Display;
 
 /// <summary>
 /// Draws the <see cref="TextScreen"/> in the console as a pseudo-screen, redrawn in place on a timer.
@@ -56,7 +57,7 @@ internal sealed class ConsoleScreenRenderer : IDisposable
         _screen = screen;
         _status = status;
         _interval = interval ?? TimeSpan.FromMilliseconds(100);
-        _canMoveCursor = !Console.IsOutputRedirected;
+        _canMoveCursor = !System.Console.IsOutputRedirected;
     }
 
     /// <summary>
@@ -67,7 +68,7 @@ internal sealed class ConsoleScreenRenderer : IDisposable
 
     public void Start()
     {
-        Console.OutputEncoding = Encoding.UTF8;
+        System.Console.OutputEncoding = Encoding.UTF8;
 
         if(!_canMoveCursor)
             return;
@@ -77,14 +78,14 @@ internal sealed class ConsoleScreenRenderer : IDisposable
             if(_disposed || _started)
                 return;
 
-            Console.CursorVisible = false;
+            System.Console.CursorVisible = false;
 
             if(ClearOnStart)
-                Console.Clear();
+                System.Console.Clear();
 
             // written in sequence, so the console scrolls to make room; later frames move up over it
             BuildFrame();
-            Console.Write(_frame);
+            System.Console.Write(_frame);
 
             _started = true;
             _timer = new Timer(_ => Draw(), null, _interval, _interval);
@@ -118,12 +119,12 @@ internal sealed class ConsoleScreenRenderer : IDisposable
             if(_started)
             {
                 Redraw();
-                Console.CursorVisible = true;
+                System.Console.CursorVisible = true;
             }
             else if(!_canMoveCursor)
             {
                 BuildFrame();
-                Console.Write(_frame);
+                System.Console.Write(_frame);
             }
 
             _disposed = true;
@@ -136,8 +137,8 @@ internal sealed class ConsoleScreenRenderer : IDisposable
     private void Redraw()
     {
         BuildFrame();
-        Console.Write($"\u001b[{FRAME_LINES}A\r");
-        Console.Write(_frame);
+        System.Console.Write($"\u001b[{FRAME_LINES}A\r");
+        System.Console.Write(_frame);
     }
 
     private void BuildFrame()

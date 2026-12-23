@@ -1,4 +1,4 @@
-namespace Dotnemulator.Platforms.Commodore64.Frontend.Panels;
+namespace Dotnemulator.Platforms.Commodore64.Frontend.Gui.Panels;
 
 using System.Numerics;
 using Dotnemulator.Frontend.Host;

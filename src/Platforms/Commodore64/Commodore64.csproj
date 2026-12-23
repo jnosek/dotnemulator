@@ -1,13 +1,17 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <OutputType>Exe</OutputType>
     <AssemblyName>Dotnemulator.Platforms.Commodore64</AssemblyName>
     <RootNamespace>Dotnemulator.Platforms.Commodore64</RootNamespace>
     <TargetFramework>net10.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
   </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Dotnemulator.Platforms.Commodore64.Test" />
+    <InternalsVisibleTo Include="Dotnemulator.Platforms.Commodore64.FunctionalTest" />
+  </ItemGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\..\Abstraction\Abstraction.csproj" />

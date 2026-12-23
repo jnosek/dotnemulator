@@ -30,17 +30,18 @@ src/
     Host/                           # FrontendHost (window, ImGui, main loop), IFrontendPanel, FrontendContext, FrontendOptions, Screenshot
     Diagrams/                       # SkiaTexture (Skia drawing into an SDL texture shown by ImGui)
   Platforms/
-    Commodore64/                    # Dotnemulator.Platforms.Commodore64 (exe for now: console text screen)
+    Commodore64/                    # Dotnemulator.Platforms.Commodore64 (class library): the C64 core
       Architecture/                 # chips & CPU internals: MOS6510Cpu, StatusRegister, MemoryPla, MemoryMap, VicII, ...
         Instruction/                # one class per 6502/6510 instruction (LDA.cs, JSR.cs, ...)
       Diagnostics/                  # execution observers (BootMonitor, breakpoints, stops, trace, jump loop, step limit), MemoryWatch bus probe
-      Display/                      # TextScreen (screen RAM -> text), ConsoleScreenRenderer (console pseudo-screen)
+      Display/                      # TextScreen (screen RAM -> text)
       Roms/                         # BASIC, KERNAL, CHAR ROMs (embedded resources)
       Emulator.cs, EmulatorBuilder.cs   # composition root + fluent builder
       IExecutionStrategy.cs, RuntimeExecutionStrategy.cs, DebugExecutionStrategy.cs
       IExecutionObserver.cs, ExecutionObservers.cs  # observer interface + ObserverAction, ordered observer list
-    Commodore64.Frontend/           # exe: C64 front end on Dotnemulator.Frontend (scaffold: placeholder panels)
+    Commodore64.Frontend.Gui/       # exe: C64 window on Dotnemulator.Frontend (scaffold: placeholder panels)
       Panels/                       # MachinePanel, ArchitecturePanel
+    Commodore64.Frontend.Console/   # exe: boots the ROMs, logs the boot, shows the text screen (ConsoleScreenRenderer)
     Commodore64.Test/               # MSTest unit tests for C64-specific hardware only; one file per instruction under Instructions/
     Commodore64.FunctionalTest/     # runs the 6502 functional test ROMs end to end (Roms/, FunctionalTestSymbols.g.cs)
 tools/
@@ -52,9 +53,9 @@ docs/
 Test.md                             # how to run the unit and functional tests
 ```
 
-New platforms go under `src/Platforms/<SystemName>/` with matching `<SystemName>.Test` projects, and should reference `Abstraction`. Their front end is a thin `src/Platforms/<SystemName>.Frontend/` exe on `Dotnemulator.Frontend`.
+New platforms go under `src/Platforms/<SystemName>/` with matching `<SystemName>.Test` projects, and should reference `Abstraction`. Their front ends are thin exes: `src/Platforms/<SystemName>.Frontend.Gui/` on `Dotnemulator.Frontend`, and `src/Platforms/<SystemName>.Frontend.Console/` with no UI packages.
 
-Front-end plan (see `ARCHITECTURE.md` §7): SDL3 and Dear ImGui through the Hexa.NET packages, plus SkiaSharp. The machine contract between core and front end will go in `src/Abstraction/Machine/`; when it does, `Commodore64` becomes a class library and the console runner moves (§7.2).
+Front-end plan (see `ARCHITECTURE.md` §7): SDL3 and Dear ImGui through the Hexa.NET packages, plus SkiaSharp. Until the machine contract between core and front ends exists (`src/Abstraction/Machine/`), front ends use a small interim public API on `EmulatorBuilder` / `Emulator`, listed in §7.2.
 
 Tests live next to what they test: tests of `Abstraction` types (`Bus`, `Wire`, `Register`, `SlimEventSource`, ...) go in `Abstraction.Test`, and a platform's test project only holds tests of that platform's chips, wiring and behaviour (including platform classes built on Abstraction types, such as `StatusRegister`).
 
@@ -87,14 +88,14 @@ dotnet test --project src/Platforms/Commodore64.FunctionalTest --output detailed
 Boot the real ROMs and show the text screen in the console (`ARCHITECTURE.md` §6.4):
 
 ```bash
-dotnet run --project src/Platforms/Commodore64
+dotnet run --project src/Platforms/Commodore64.Frontend.Console
 ```
 
-Open the front-end window (scaffold, `ARCHITECTURE.md` §7.8). Without a display, use SDL's offscreen driver and save a screenshot:
+Open the GUI window (scaffold, `ARCHITECTURE.md` §7.8). Without a display, use SDL's offscreen driver and save a screenshot:
 
 ```bash
-dotnet run --project src/Platforms/Commodore64.Frontend
-SDL_VIDEODRIVER=offscreen SDL_RENDER_DRIVER=software dotnet run --project src/Platforms/Commodore64.Frontend -- --screenshot frame.png
+dotnet run --project src/Platforms/Commodore64.Frontend.Gui
+SDL_VIDEODRIVER=offscreen SDL_RENDER_DRIVER=software dotnet run --project src/Platforms/Commodore64.Frontend.Gui -- --screenshot frame.png
 ```
 
 ### Test conventions
@@ -113,7 +114,7 @@ Assert.AreEqual(0x02, emulator.Cpu.A.Value);
 
 - `WithTestKernel` writes the program at `$E000` and points the reset vector there (and the IRQ vector at `$0100`).
 - Other builder helpers: `WithRoms()`, `WithImage(byte[])` (full 64 KB image), `WithMemoryMap(...)`, `WithExecutionStrategy(...)`, `WithExecutionObserver(...)`, `WithUnitTestMode(startAddress?)`.
-- Internals are exposed to the test assemblies with `InternalsVisibleTo` in `Program.cs`. Most hardware types are `internal` on purpose.
+- Internals are exposed to the test assemblies with `<InternalsVisibleTo>` items in `Commodore64.csproj`. Most hardware types are `internal` on purpose; front ends never get `InternalsVisibleTo`.
 
 `KernalBoot_Test` boots the real ROMs (`WithRoms()`) to the KERNAL keyboard wait loop (`$E5CD`) and checks the banner and `READY.` through `TextScreen`, plus the order of the boot stages through `BootMonitor.StagesReached`. It sets `MaxSteps` so a hang fails quickly; the boot takes about 600,000 steps.
 
@@ -146,11 +147,11 @@ The reasons behind these rules are in `ARCHITECTURE.md` §1–3.
 - **Mask values to their width.** `Register` and `Bus` mask automatically, so wraparound (SP, PC, zero-page indexing `& 0xFF`, 16-bit address `& 0xFFFF`) must match real silicon.
 - **Keep the hot path allocation-free.** Avoid LINQ, boxing or allocations inside `Step()`, bus handlers, instruction `Execute` methods and execution observers. Use `[Conditional("DEBUG")]` / `Debug.Assert` for checks.
 - **New chips advance one cycle at a time.** The VIC-II, CIAs and SID tick per clock cycle (clock subscription or `Tick()`), even while the CPU still runs whole instructions and other chips catch up (`ARCHITECTURE.md` §8).
-- **Keep the core headless.** `Abstraction` and `Platforms/*` core projects must not reference SDL, ImGui, SkiaSharp or any other UI, graphics or audio library. Front ends use only the core's public API and the output contracts in `ARCHITECTURE.md` §7, never `internal` hardware objects.
+- **Keep the core headless.** `Abstraction` and `Platforms/*` core projects must not reference SDL, ImGui, SkiaSharp or any other UI, graphics or audio library. Front ends use only the core's public API and the output contracts in `ARCHITECTURE.md` §7, never `internal` hardware objects. Mark interim public members added for a front end as such in their XML docs and list them in §7.2.
 - **Front-end code runs on the main thread.** SDL window, event and ImGui calls happen on the thread that runs `FrontendHost.Run()`. Upgrade the Hexa.NET packages together.
 - **Document hardware quirks** with XML doc comments (`<summary>`, `<remarks>`), as the existing code does (e.g. the 6510 port at `$00/$01`, B-flag behavior).
 - File-scoped namespaces follow the folder structure: `Dotnemulator.Abstraction.*`, `Dotnemulator.Frontend.*`, `Dotnemulator.Platforms.Commodore64.*`. Nullable and implicit usings are enabled.
 
 ## Current status
 
-See `ARCHITECTURE.md` §9 (Roadmap). In short: the 6510 legal opcode set passes the functional test and the real KERNAL boots to `READY.` on the console text screen. The VIC-II is a raster stub; SID, CIAs, cartridges, `Stop()`/`Reset()`, cycle timing (§8) and video are not implemented. The front end is a scaffold with placeholder panels (§7.8).
+See `ARCHITECTURE.md` §9 (Roadmap). In short: the 6510 legal opcode set passes the functional test and the real KERNAL boots to `READY.` on the console front end's text screen. The VIC-II is a raster stub; SID, CIAs, cartridges, `Stop()`/`Reset()`, cycle timing (§8) and video are not implemented. The GUI front end is a scaffold with placeholder panels (§7.8).
