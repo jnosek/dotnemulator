@@ -1,25 +1,22 @@
-namespace Dotnemulator.Platforms.Commodore64.Frontend.Console;
+namespace Dotnemulator.Platforms.Commodore64.Frontend.ConsoleMode;
 
 /// <summary>
-/// The Commodore 64 console front end: boots the real ROMs, logs the boot stages, then shows the 40x25 text
-/// screen in the console, redrawn in place.
+/// Console mode: boots the real ROMs, logs the boot stages, then shows the 40x25 text screen in the console,
+/// redrawn in place (ARCHITECTURE.md §6.4).
 /// </summary>
-/// <remarks>
-/// Inside this namespace a bare <c>Console</c> means the namespace, so the console class is written
-/// <c>System.Console</c>.
-/// </remarks>
-internal static class Program
+/// <remarks>Uses no UI packages, so it works without a display.</remarks>
+internal static class ConsoleRunner
 {
-    private static void Main()
+    public static void Run()
     {
         ConsoleScreenRenderer? renderer = null;
 
         // log each boot stage to the console; once the boot ends (or stalls), show the screen below the log
         var emulator = new EmulatorBuilder()
             .WithRoms()
-            .WithBootLog(System.Console.WriteLine, () =>
+            .WithBootLog(Console.WriteLine, () =>
             {
-                System.Console.WriteLine();
+                Console.WriteLine();
                 renderer?.Start();
             })
             .Build();
@@ -32,7 +29,7 @@ internal static class Program
             ClearOnStart = false
         };
 
-        System.Console.CancelKeyPress += (_, _) => renderer.Dispose();
+        Console.CancelKeyPress += (_, _) => renderer.Dispose();
         AppDomain.CurrentDomain.ProcessExit += (_, _) => renderer.Dispose();
 
         try

@@ -1,4 +1,4 @@
-namespace Dotnemulator.Frontend.Host;
+namespace Dotnemulator.Frontend.Gui.Host;
 
 /// <summary>
 /// Something the host draws every frame, usually one ImGui window.

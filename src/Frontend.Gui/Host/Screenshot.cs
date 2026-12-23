@@ -1,4 +1,4 @@
-namespace Dotnemulator.Frontend.Host;
+namespace Dotnemulator.Frontend.Gui.Host;
 
 using Hexa.NET.SDL3;
 using SkiaSharp;

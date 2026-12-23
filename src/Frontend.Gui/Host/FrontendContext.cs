@@ -1,6 +1,6 @@
-namespace Dotnemulator.Frontend.Host;
+namespace Dotnemulator.Frontend.Gui.Host;
 
-using Dotnemulator.Frontend.Diagrams;
+using Dotnemulator.Frontend.Gui.Diagrams;
 using Hexa.NET.SDL3;
 
 /// <summary>

@@ -1,8 +1,8 @@
-namespace Dotnemulator.Platforms.Commodore64.Frontend.Gui.Panels;
+namespace Dotnemulator.Platforms.Commodore64.Frontend.GuiMode.Panels;
 
 using System.Numerics;
-using Dotnemulator.Frontend.Diagrams;
-using Dotnemulator.Frontend.Host;
+using Dotnemulator.Frontend.Gui.Diagrams;
+using Dotnemulator.Frontend.Gui.Host;
 using Hexa.NET.ImGui;
 using SkiaSharp;
 

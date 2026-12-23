@@ -1,4 +1,4 @@
-namespace Dotnemulator.Frontend.Diagrams;
+namespace Dotnemulator.Frontend.Gui.Diagrams;
 
 using System.Numerics;
 using Hexa.NET.ImGui;

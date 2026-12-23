@@ -1,4 +1,4 @@
-namespace Dotnemulator.Platforms.Commodore64.Frontend.Console;
+namespace Dotnemulator.Platforms.Commodore64.Frontend.ConsoleMode;
 
 using System.Text;
 using Dotnemulator.Platforms.Commodore64.Display;
@@ -57,7 +57,7 @@ internal sealed class ConsoleScreenRenderer : IDisposable
         _screen = screen;
         _status = status;
         _interval = interval ?? TimeSpan.FromMilliseconds(100);
-        _canMoveCursor = !System.Console.IsOutputRedirected;
+        _canMoveCursor = !Console.IsOutputRedirected;
     }
 
     /// <summary>
@@ -68,7 +68,7 @@ internal sealed class ConsoleScreenRenderer : IDisposable
 
     public void Start()
     {
-        System.Console.OutputEncoding = Encoding.UTF8;
+        Console.OutputEncoding = Encoding.UTF8;
 
         if(!_canMoveCursor)
             return;
@@ -78,14 +78,14 @@ internal sealed class ConsoleScreenRenderer : IDisposable
             if(_disposed || _started)
                 return;
 
-            System.Console.CursorVisible = false;
+            Console.CursorVisible = false;
 
             if(ClearOnStart)
-                System.Console.Clear();
+                Console.Clear();
 
             // written in sequence, so the console scrolls to make room; later frames move up over it
             BuildFrame();
-            System.Console.Write(_frame);
+            Console.Write(_frame);
 
             _started = true;
             _timer = new Timer(_ => Draw(), null, _interval, _interval);
@@ -119,12 +119,12 @@ internal sealed class ConsoleScreenRenderer : IDisposable
             if(_started)
             {
                 Redraw();
-                System.Console.CursorVisible = true;
+                Console.CursorVisible = true;
             }
             else if(!_canMoveCursor)
             {
                 BuildFrame();
-                System.Console.Write(_frame);
+                Console.Write(_frame);
             }
 
             _disposed = true;
@@ -137,8 +137,8 @@ internal sealed class ConsoleScreenRenderer : IDisposable
     private void Redraw()
     {
         BuildFrame();
-        System.Console.Write($"\u001b[{FRAME_LINES}A\r");
-        System.Console.Write(_frame);
+        Console.Write($"\u001b[{FRAME_LINES}A\r");
+        Console.Write(_frame);
     }
 
     private void BuildFrame()

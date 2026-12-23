@@ -26,7 +26,7 @@ src/
     Hardware/                       # Register, Bus, Wire, OpenCollectorWire, ReadWriteWire, BitWidth, MemorySegment
     Operations/                     # IInstruction, InstructionSet, IRead/IWrite/IReadWrite
   Abstraction.Test/                 # MSTest unit tests for Abstraction, mirroring its folders (Hardware/, ...)
-  Frontend/                         # Dotnemulator.Frontend: reusable SDL3 + ImGui + SkiaSharp host library (scaffold)
+  Frontend.Gui/                     # Dotnemulator.Frontend.Gui: reusable SDL3 + ImGui + SkiaSharp host library (scaffold; not part of Abstraction)
     Host/                           # FrontendHost (window, ImGui, main loop), IFrontendPanel, FrontendContext, FrontendOptions, Screenshot
     Diagrams/                       # SkiaTexture (Skia drawing into an SDL texture shown by ImGui)
   Platforms/
@@ -39,9 +39,9 @@ src/
       Emulator.cs, EmulatorBuilder.cs   # composition root + fluent builder
       IExecutionStrategy.cs, RuntimeExecutionStrategy.cs, DebugExecutionStrategy.cs
       IExecutionObserver.cs, ExecutionObservers.cs  # observer interface + ObserverAction, ordered observer list
-    Commodore64.Frontend.Gui/       # exe: C64 window on Dotnemulator.Frontend (scaffold: placeholder panels)
-      Panels/                       # MachinePanel, ArchitecturePanel
-    Commodore64.Frontend.Console/   # exe: boots the ROMs, logs the boot, shows the text screen (ConsoleScreenRenderer)
+    Commodore64.Frontend/           # exe: the C64 front end; Program picks the mode (--console, otherwise GUI)
+      GuiMode/                      # GuiRunner + Panels/ (MachinePanel, ArchitecturePanel): window on Dotnemulator.Frontend.Gui (scaffold)
+      ConsoleMode/                  # ConsoleRunner + ConsoleScreenRenderer: boot log and text screen, no SDL
     Commodore64.Test/               # MSTest unit tests for C64-specific hardware only; one file per instruction under Instructions/
     Commodore64.FunctionalTest/     # runs the 6502 functional test ROMs end to end (Roms/, FunctionalTestSymbols.g.cs)
 tools/
@@ -53,7 +53,7 @@ docs/
 Test.md                             # how to run the unit and functional tests
 ```
 
-New platforms go under `src/Platforms/<SystemName>/` with matching `<SystemName>.Test` projects, and should reference `Abstraction`. Their front ends are thin exes: `src/Platforms/<SystemName>.Frontend.Gui/` on `Dotnemulator.Frontend`, and `src/Platforms/<SystemName>.Frontend.Console/` with no UI packages.
+New platforms go under `src/Platforms/<SystemName>/` with matching `<SystemName>.Test` projects, and should reference `Abstraction`. Their front end is one thin exe, `src/Platforms/<SystemName>.Frontend/`, with a GUI mode on `Dotnemulator.Frontend.Gui` and a console mode that uses no UI packages.
 
 Front-end plan (see `ARCHITECTURE.md` §7): SDL3 and Dear ImGui through the Hexa.NET packages, plus SkiaSharp. Until the machine contract between core and front ends exists (`src/Abstraction/Machine/`), front ends use a small interim public API on `EmulatorBuilder` / `Emulator`, listed in §7.2.
 
@@ -88,14 +88,14 @@ dotnet test --project src/Platforms/Commodore64.FunctionalTest --output detailed
 Boot the real ROMs and show the text screen in the console (`ARCHITECTURE.md` §6.4):
 
 ```bash
-dotnet run --project src/Platforms/Commodore64.Frontend.Console
+dotnet run --project src/Platforms/Commodore64.Frontend -- --console
 ```
 
-Open the GUI window (scaffold, `ARCHITECTURE.md` §7.8). Without a display, use SDL's offscreen driver and save a screenshot:
+Open the GUI window, the default mode (scaffold, `ARCHITECTURE.md` §7.8). Without a display, use SDL's offscreen driver and save a screenshot. `--help` lists the options:
 
 ```bash
-dotnet run --project src/Platforms/Commodore64.Frontend.Gui
-SDL_VIDEODRIVER=offscreen SDL_RENDER_DRIVER=software dotnet run --project src/Platforms/Commodore64.Frontend.Gui -- --screenshot frame.png
+dotnet run --project src/Platforms/Commodore64.Frontend
+SDL_VIDEODRIVER=offscreen SDL_RENDER_DRIVER=software dotnet run --project src/Platforms/Commodore64.Frontend -- --screenshot frame.png
 ```
 
 ### Test conventions
@@ -150,8 +150,8 @@ The reasons behind these rules are in `ARCHITECTURE.md` §1–3.
 - **Keep the core headless.** `Abstraction` and `Platforms/*` core projects must not reference SDL, ImGui, SkiaSharp or any other UI, graphics or audio library. Front ends use only the core's public API and the output contracts in `ARCHITECTURE.md` §7, never `internal` hardware objects. Mark interim public members added for a front end as such in their XML docs and list them in §7.2.
 - **Front-end code runs on the main thread.** SDL window, event and ImGui calls happen on the thread that runs `FrontendHost.Run()`. Upgrade the Hexa.NET packages together.
 - **Document hardware quirks** with XML doc comments (`<summary>`, `<remarks>`), as the existing code does (e.g. the 6510 port at `$00/$01`, B-flag behavior).
-- File-scoped namespaces follow the folder structure: `Dotnemulator.Abstraction.*`, `Dotnemulator.Frontend.*`, `Dotnemulator.Platforms.Commodore64.*`. Nullable and implicit usings are enabled.
+- File-scoped namespaces follow the folder structure: `Dotnemulator.Abstraction.*`, `Dotnemulator.Frontend.Gui.*`, `Dotnemulator.Platforms.Commodore64.*`. Avoid a namespace segment named `Console` (it hides `System.Console` for everything under its parent namespace); that is why the mode folders are `GuiMode/` and `ConsoleMode/`. Nullable and implicit usings are enabled.
 
 ## Current status
 
-See `ARCHITECTURE.md` §9 (Roadmap). In short: the 6510 legal opcode set passes the functional test and the real KERNAL boots to `READY.` on the console front end's text screen. The VIC-II is a raster stub; SID, CIAs, cartridges, `Stop()`/`Reset()`, cycle timing (§8) and video are not implemented. The GUI front end is a scaffold with placeholder panels (§7.8).
+See `ARCHITECTURE.md` §9 (Roadmap). In short: the 6510 legal opcode set passes the functional test and the real KERNAL boots to `READY.` on the front end's console-mode text screen. The VIC-II is a raster stub; SID, CIAs, cartridges, `Stop()`/`Reset()`, cycle timing (§8) and video are not implemented. The front end's GUI mode is a scaffold with placeholder panels (§7.8).

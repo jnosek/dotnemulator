@@ -1,7 +1,7 @@
-namespace Dotnemulator.Platforms.Commodore64.Frontend.Gui.Panels;
+namespace Dotnemulator.Platforms.Commodore64.Frontend.GuiMode.Panels;
 
 using System.Numerics;
-using Dotnemulator.Frontend.Host;
+using Dotnemulator.Frontend.Gui.Host;
 using Hexa.NET.ImGui;
 
 /// <summary>

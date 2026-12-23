@@ -1,4 +1,4 @@
-namespace Dotnemulator.Frontend.Host;
+namespace Dotnemulator.Frontend.Gui.Host;
 
 /// <summary>
 /// Window and run settings for <see cref="FrontendHost"/>.
