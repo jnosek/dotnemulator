@@ -13,6 +13,13 @@ namespace Dotnemulator.Abstraction;
 /// are setup-time operations: they allocate and copy the subscriber array. A subscriber added or removed while a
 /// notification is in progress does not affect that notification.
 /// </para>
+/// <para>
+/// Why not a C# <c>event</c>: with two or more subscribers, looping over the array is about 2 to 3 times faster
+/// than invoking a multicast delegate, and with zero or one they cost the same. The no-op is used for zero
+/// subscribers instead of a null check on purpose: a null check is about 0.05 ns faster with none but slower with
+/// one, and the signals that notify often always have at least one. See
+/// <c>docs/decisions/2026-12-21-slim-event-source-performance.md</c> for the benchmark.
+/// </para>
 /// </remarks>
 /// <typeparam name="T">The value passed to subscribers.</typeparam>
 public class SlimEventSource<T> : IEventSource<T>

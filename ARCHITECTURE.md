@@ -50,6 +50,7 @@ Components are connected through shared `Bus` / `Wire` instances created by `Emu
             AddressBus(16) ──────────────────────────────► MemoryMap ──SelectBank()──► MemoryPla
  MOS6510Cpu ─ DataBus(8) ────────────────────────────────► MemoryMap                       ▲
             ReadWrite (ReadWriteWire) ───────────────────► MemoryMap                       │
+            AddressBus / DataBus / ReadWrite ────────────► VicII ──────SelectBank()────────┤
             PortBus(6) ────────────────────────────────────────────────────────────────────┘
             Game / ExRom Wires (expansion port) ───────────────────────────────────────────► MemoryPla
             IRQ / NMI (OpenCollectorWire) ◄── sources registered by peripherals (future: CIA, VIC-II, RESTORE, ...)
@@ -61,6 +62,13 @@ Every memory access is one **bus cycle**, started by a single `AddressBus.Strobe
 
 - **CPU read**: `ReadWrite.Drive(Read)`, then `AddressBus.Strobe(address)`. `MemoryMap` asks the PLA for the bank (`SelectBank(address)`) and drives the byte onto `DataBus`. The CPU then calls `DataBus.Read()`.
 - **CPU write**: `ReadWrite.Drive(Write)`, `DataBus.Drive(value)`, then `AddressBus.Strobe(address)`. `MemoryMap` stores the byte already on `DataBus` in the selected bank. Writes to ROM areas go to the RAM underneath. No read happens during a write.
+- **VIC-II registers**: while the PLA selects the IO bank, `$D000–$D3FF` is answered by `VicII`, not `MemoryMap` (which leaves that range alone, so exactly one component responds). The 64 registers repeat every 64 bytes.
+
+`VicII` is currently a **stub**:
+- `$D012` and bit 7 of `$D011` read the raster line and write the raster compare. Every other register only stores its value.
+- With no clock wire yet, every bus cycle counts as one φ2 cycle (PAL: 63 cycles a line, 312 lines). The moving raster is what lets the KERNAL's CINT get past its `LDA $D012 / BNE` wait at `$FF5E`.
+- `$D019` is plain storage, so CINT detects PAL by accident: its register table writes `$0F` there and bit 0 reads back as 1. A real VIC-II clears the latches on that write.
+- No raster IRQ, sprites or video. Its future design is §7.3 (video output) and §8 (timing).
 
 ### 3.2 The 6510 on-chip I/O port
 
@@ -120,22 +128,36 @@ Each mnemonic is its own class. Opcodes are **composed** from a base opcode and 
 
 ### 6.1 `Emulator` (composition root)
 
-`Emulator` owns every board-level bus and wire (address, data, port, `ReadWrite`, IRQ/NMI, cartridge `Game` / `ExRom`). It constructs `MOS6510Cpu`, `MemoryPla` and `MemoryMap` (which takes the PLA as its `IMemoryBankSelector`), plus an `IExecutionStrategy`.
+`Emulator` owns every board-level bus and wire (address, data, port, `ReadWrite`, IRQ/NMI, cartridge `Game` / `ExRom`). It constructs `MOS6510Cpu`, `MemoryPla`, `MemoryMap` and `VicII` (both take the PLA as their `IMemoryBankSelector`), plus an `IExecutionStrategy`.
 
-`EmulatorBuilder` is the fluent setup API: `WithRoms()`, `WithImage(byte[])` (a full 64 KB image), and internal test helpers `WithTestKernel(byte[])`, `WithRam(...)`, `WithMemoryMap(...)`, `WithExecutionStrategy(...)` and `WithUnitTestMode(startAddress?)`.
+`EmulatorBuilder` is the fluent setup API: `WithRoms()`, `WithImage(byte[])` (a full 64 KB image), and internal helpers `WithTestKernel(byte[])`, `WithRam(...)`, `WithMemoryMap(...)`, `WithExecutionStrategy(...)`, `WithExecutionObserver(...)` and `WithUnitTestMode(startAddress?)`.
 
 ### 6.2 Execution strategies
 
 `IExecutionStrategy` separates *how* the CPU is run from the machine itself:
 
-- `RuntimeExecutionStrategy`: reset, then `Step()` forever.
-- `DebugExecutionStrategy`: start/end address, stop on `NOP` (`$EA`), jump-loop detection (throws `JumpLoopException` with a rolling instruction log), breakpoint callbacks, and memory-watch callbacks.
+- `RuntimeExecutionStrategy`: reset, then `Step()` until an observer stops it, or forever.
+- `DebugExecutionStrategy`: start address plus debugging aids set up through properties: end address, stop on `NOP` (`$EA`), jump-loop detection (throws `JumpLoopException` with the instruction log), a `MaxSteps` hang guard (throws `StepLimitException`), breakpoint callbacks, and memory-watch callbacks (`MemoryWatchCallbacks` for every cycle, `MemoryWriteWatchCallbacks` for writes only). Each run turns these into the observers below (and a `MemoryWatch`), in a fixed order documented on the class.
 
-The planned debugger UI (§7) should be built on this seam rather than adding UI hooks to the CPU.
+### 6.3 Execution observers (`Diagnostics/`)
+
+- `IExecutionObserver` has `BeforeStep(cpu)` and `AfterStep(cpu, result)` (both default to `Continue`), each returning an `ObserverAction`: `Continue`, `Detach` (never called again) or `Stop` (end the run; from `BeforeStep` the step does not run).
+- Both strategies hold an ordered `Observers` list (`EmulatorBuilder.WithExecutionObserver(...)` adds to it) and call it through `ExecutionObservers`. The first `Stop` wins and later observers are skipped for that step. Once all have detached, the runtime strategy switches to its plain `Step()` loop, so finished observers cost nothing. Observers must not allocate per step.
+- Observers: `BreakpointObserver` (address → action, optional one-shot, detaches when empty), `StopAtAddressObserver` and `StopOnOpcodeObserver` (both ignore interrupt sequences), `InstructionTraceObserver` (ring buffer of the last 100 steps, `GetLog()` newest first), `JumpLoopObserver` (same instruction at the same address twice in a row; must come before the trace it reads; loops of several instructions are left to the step limit), `StepLimitObserver`.
+- `MemoryWatch` is a bus probe, not a step observer: it subscribes to `AddressBus` when created (after the emulator is built, so after `MemoryMap` / `VicII`), calls `OnAccess` / `OnWrite` callbacks per address, works with either strategy, and unsubscribes on `Dispose`.
+- `BootMonitor` is an execution observer. It recognises the rev 3 KERNAL's reset stages by PC (reset, cartridge `CBM80` check, IOINIT, RAMTAS, RESTOR, CINT, raster wait, PAL/NTSC, BASIC cold start, banner, keyboard wait at `$E5CD`) and logs one line for each. Results known only after a stage (top of memory, `$02A6`) are read with `PeekRam`. It finishes, calls `Finished` and detaches on boot complete, cartridge autostart, or a stall (`DEFAULT_STEP_LIMIT`, 2,000,000 steps).
+
+The debugger UI (§7.5) should be built on these seams (observers for breakpoints and stepping, bus probes for watches) rather than adding UI hooks to the CPU.
+
+### 6.4 Console text screen (`Display/`)
+
+Until there is video output, `Program` in `Commodore64` boots the real ROMs with a `BootMonitor` writing the boot stages to the console. When the boot ends, `ConsoleScreenRenderer` draws the 40×25 text screen (decoded from screen RAM at `$0400` by `TextScreen`) below the log, redrawn in place every 100 ms, with the PC on a status line. Ctrl+C draws a last frame and restores the cursor. With redirected output it prints one frame at exit.
 
 ---
 
-## 7. Front end: video, debugger UI and host (planned)
+## 7. Front end: video, debugger UI and host
+
+**Status:** `Dotnemulator.Frontend` and `Commodore64.Frontend` exist as a scaffold (§7.8). Everything else in this section is planned.
 
 ### 7.1 Technology choices
 
@@ -206,6 +228,8 @@ A second platform needs its own core library and another thin exe, and reuses ev
 | `IDisassembler` | front end uses | Lets the generic disassembly panel work for any CPU |
 
 The contract lives in `Abstraction` because the core cannot reference the front end, and the front end must not depend on a particular platform.
+
+**Current state:** `Commodore64` is still an `Exe`, because its `Program` hosts the console text screen (§6.4). `Commodore64.Frontend` references it and uses only its public API, which works because .NET allows an executable to reference another. The conversion below happens together with the machine contract, when the console runner gets a new home (for example a `--console` mode of `Commodore64.Frontend`, or its own small exe).
 
 **Changes when `Commodore64` becomes a library:**
 - `<OutputType>Exe</OutputType>` is removed, and `Program.cs` (with its placeholder `Main`) goes away.
@@ -278,6 +302,35 @@ A live picture of the machine following §3: chips as boxes, buses and wires as 
 - Compare palette indices (exact match), not encoded images, so palette or encoder changes do not break tests. PNGs are for humans to inspect a failure.
 - Test ROMs for VIC-II timing (such as the VICE test suite programs) can be added the way the 6502 functional test was.
 
+### 7.8 Scaffold (implemented)
+
+What exists today, and how to run it:
+
+- **`src/Frontend` (`Dotnemulator.Frontend`)**
+  - `Host/FrontendHost`: SDL3 window (resizable, high pixel density) and renderer with vsync, ImGui context with the SDL3 platform backend and SDL_Renderer backend, the main loop, and orderly shutdown. Runs on the main thread. Does not start an emulator thread yet.
+  - `Host/IFrontendPanel`: `Initialize(FrontendContext)`, `Draw()` (once per frame, between `ImGui.NewFrame()` and `ImGui.Render()`), `Shutdown()`.
+  - `Host/FrontendContext`: what panels may use without touching SDL; today `CreateSkiaTexture(width, height)`.
+  - `Diagrams/SkiaTexture`: SDL streaming texture (`ABGR8888`) that Skia draws into (`Rgba8888`) and ImGui shows with `Image()`.
+  - `Host/FrontendOptions`: title and size, plus the shared options `--frames <n>` (close after n frames) and `--screenshot <file.png>` (save the last frame; implies `--frames 3`).
+  - `Host/Screenshot`: reads back the render target and writes a PNG with Skia.
+- **`src/Platforms/Commodore64.Frontend` (exe)**: `Program` builds the host with two placeholder panels: `MachinePanel` (status text) and `ArchitecturePanel` (a static Skia diagram of the CPU, PLA, `MemoryMap` and VIC-II stub). It does not run the emulator yet.
+
+```bash
+dotnet run --project src/Platforms/Commodore64.Frontend
+```
+
+Headless (no display, such as CI or a cloud container), SDL's offscreen video driver and software renderer still render, so a screenshot can be checked:
+
+```bash
+SDL_VIDEODRIVER=offscreen SDL_RENDER_DRIVER=software \
+  dotnet run --project src/Platforms/Commodore64.Frontend -- --screenshot frame.png
+```
+
+Notes from the scaffold:
+- The ImGui SDL3 backend package (`ImGuiImplSDL3`) links against `libSDL3.so.0` and does not depend on `Hexa.NET.SDL3`. It finds the SDL3 that `Hexa.NET.SDL3` loads (same soname), so SDL must be initialised through `Hexa.NET.SDL3` before the backend is used, as `FrontendHost` does. The backend has its own `SDLWindow` / `SDLRenderer` / `SDLEvent` types; `FrontendHost` casts the pointers across.
+- Skia text currently uses `SKTypeface.Default`, which found a font in the development container. Ship a font file before relying on text on machines without system fonts (§7.6).
+- `imgui.ini` is not written (`IniFilename = null`) until window layouts are worth saving.
+
 ---
 
 ## 8. Timing (planned)
@@ -314,11 +367,13 @@ Today `Step()` runs a whole instruction at once: all of its bus accesses happen 
 ## 9. Roadmap
 
 - The 6510 legal opcode set is implemented and passes the 6502 functional test. Decimal mode and cycle accuracy still need checking.
-- `MemoryMap._io` is a plain RAM-backed placeholder. VIC-II, SID, CIA 1/2 and the cartridge lines (`Emulator.Game` / `ExRom`, read by the PLA but currently unused, default `false` = not asserted) are not modelled yet.
+- The real KERNAL boots to `READY.` (no keyboard yet), shown on the console text screen (§6.4).
+- `MemoryMap._io` is a plain RAM-backed placeholder for the I/O area outside the VIC-II stub's range. The full VIC-II, SID, CIA 1/2 and the cartridge lines (`Emulator.Game` / `ExRom`, read by the PLA but currently unused, default `false` = not asserted) are not modelled yet.
 - `Emulator.Stop()` / `Reset()` are stubs.
+- The front-end scaffold exists (§7.8): window, ImGui and Skia work, with placeholder panels.
 - Suggested order:
   1. Timing stage 1 (§8.2): clock, exact cycle counts, catch-up.
-  2. Project split (§7.2): `Commodore64` becomes a library, add `Abstraction/Machine/`, `Dotnemulator.Frontend` and `Commodore64.Frontend`.
+  2. Project split (§7.2): add `Abstraction/Machine/`, make `Commodore64` a library and give the console runner a new home. (`Dotnemulator.Frontend` and `Commodore64.Frontend` are scaffolded.)
   3. Front end (§7): the SDL3 host and frame display, then the ImGui debugger, then the Skia architecture view.
   4. VIC-II with per-cycle ticking: text mode and borders first, drawing frames through `IVideoSink`.
   5. Timing stage 2 (§8.2): cycle-exact CPU, RDY/AEC, then badlines, sprites and raster IRQs.

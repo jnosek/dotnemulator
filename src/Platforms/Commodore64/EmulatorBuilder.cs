@@ -10,6 +10,8 @@ public sealed class EmulatorBuilder
 
     private IExecutionStrategy? _executionStrategy = null;
 
+    private readonly List<Func<Emulator, IExecutionObserver>> _observerFactories = new();
+
     public EmulatorBuilder WithRoms()
     {
         _memoryMapConfigurations.Add((map) => {
@@ -58,6 +60,16 @@ public sealed class EmulatorBuilder
         return this;
     }
 
+    /// <summary>
+    /// Attaches an observer, created from the built emulator, to the execution strategy. Observers are called in
+    /// the order they are added.
+    /// </summary>
+    internal EmulatorBuilder WithExecutionObserver(Func<Emulator, IExecutionObserver> factory)
+    {
+        _observerFactories.Add(factory);
+        return this;
+    }
+
     internal EmulatorBuilder WithUnitTestMode(int? startAddress = null)
     {
         _executionStrategy = new DebugExecutionStrategy
@@ -80,6 +92,9 @@ public sealed class EmulatorBuilder
         {
             configure(emulator.MemoryMap);
         }
+
+        foreach(var createObserver in _observerFactories)
+            emulator.ExecutionStrategy.Observers.Add(createObserver(emulator));
 
         return emulator;
     }
